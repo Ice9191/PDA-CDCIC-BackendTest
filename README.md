@@ -12,9 +12,20 @@ npm run db:init
 npm start
 ```
 
-健康检查：`GET http://localhost:8080/api/v1/health`。
+健康检查：
+
+- 新客户端：`GET http://localhost:8080/health`，返回 `{ "success": true, "code": 200, "message": null, "data": true }`
+- 旧接口：`GET http://localhost:8080/api/v1/health`
+
+新客户端登录：`POST http://localhost:8080/login`，请求 `{ "username": "...", "password": "..." }`，返回 `{ "success": true, "code": 200, "message": "登录成功", "data": { "userName": "...", "userRole": "...", "token": "...", "expiresAt": "...", "menuPermissions": [...] } }`。Token 有效期为 10 分钟，`expiresAt` 为 ISO 8601 UTC 到期时间。旧 `/api/v1` 接口保持不变。
+
+新客户端启动校验：`GET http://localhost:8080/user-info`，需要 `Authorization: Bearer <token>`，返回当前人员信息和菜单权限。新客户端接口不提供按钮级权限，菜单权限字段名为 `menuPermission`。
 
 演示账号由 `db/seed-demo.sql` 创建，用户名为 `pda_demo`，工号为 `DEMO0001`，密码为初始化时 `.env` 中的 `SEED_PASSWORD`。修改密码需先运行 `npm run hash -- <新密码>`，将哈希写入 `SEED_PASSWORD` 后重新初始化空库。
+
+另已创建可用登录账号：`admin` / `123456`，人员姓名为“系统管理员”，使用同一角色、组织和权限。
+
+菜单权限演示账号：`zhangsan` / `123456`，人员姓名为“张三”，角色为“菜单演示角色”，只开放入库管理、工单拣选、临时借出、库存明细和超期告警菜单。
 
 ## 接口
 

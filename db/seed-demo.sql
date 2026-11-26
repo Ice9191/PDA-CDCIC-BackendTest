@@ -16,7 +16,8 @@ INSERT INTO organizations (code, name, parent_code, enabled) VALUES
     ('DEMO_ORG', '数据库演示组织', NULL, TRUE);
 
 INSERT INTO roles (code, name, data_scope, enabled) VALUES
-    ('DEMO_ROLE', '材料员', 'ORG_TREE', TRUE);
+    ('DEMO_ROLE', '材料员', 'ORG_TREE', TRUE),
+    ('MENU_DEMO_ROLE', '菜单演示角色', 'ORG_TREE', TRUE);
 
 INSERT INTO permissions (code, description) VALUES
     ('putaway.read', 'putaway.read'),
@@ -54,10 +55,20 @@ INSERT INTO role_permissions (role_code, permission_code) VALUES
     ('DEMO_ROLE', 'otherPutaway.write'),
     ('DEMO_ROLE', 'inventory.read'),
     ('DEMO_ROLE', 'inventory.write'),
-    ('DEMO_ROLE', 'overdueAlerts.read');
+    ('DEMO_ROLE', 'overdueAlerts.read'),
+    ('MENU_DEMO_ROLE', 'putaway.read'),
+    ('MENU_DEMO_ROLE', 'putaway.write'),
+    ('MENU_DEMO_ROLE', 'picking.read'),
+    ('MENU_DEMO_ROLE', 'picking.write'),
+    ('MENU_DEMO_ROLE', 'tempBorrow.read'),
+    ('MENU_DEMO_ROLE', 'tempBorrow.write'),
+    ('MENU_DEMO_ROLE', 'inventory.read'),
+    ('MENU_DEMO_ROLE', 'overdueAlerts.read');
 
 INSERT INTO users (id, username, employee_no, name, password_hash, role_code, organization_code, enabled, created_at, updated_at) VALUES
-    ('DEMO_USER', 'pda_demo', 'DEMO0001', '数据库演示材料员', @pda_seed_password_hash, 'DEMO_ROLE', 'DEMO_ORG', TRUE, @seed_now, @seed_now);
+    ('DEMO_USER', 'pda_demo', 'DEMO0001', '数据库演示材料员', @pda_seed_password_hash, 'DEMO_ROLE', 'DEMO_ORG', TRUE, @seed_now, @seed_now),
+    ('ADMIN_USER', 'admin', 'ADMIN0001', '系统管理员', @pda_seed_password_hash, 'DEMO_ROLE', 'DEMO_ORG', TRUE, @seed_now, @seed_now),
+    ('ZHANGSAN_USER', 'zhangsan', 'ZHANGSAN0001', '张三', @pda_seed_password_hash, 'MENU_DEMO_ROLE', 'DEMO_ORG', TRUE, @seed_now, @seed_now);
 
 INSERT INTO materials (code, description, specification, unit, category, requires_inspection, inspection_cycle_months, updated_at) VALUES
     ('DEMO_M01', '绝缘扳手', '10mm', '把', '手工具', TRUE, 12, @seed_now),

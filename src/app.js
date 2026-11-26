@@ -6,11 +6,13 @@ const { rateLimit } = require('express-rate-limit');
 
 const { pool } = require('./db');
 const { err, errorHandler } = require('./errors');
+const { sendSuccess, sendError } = require('./response');
 const {
   login,
   logout,
   authenticate,
-  requireAnyPermission
+  requireAnyPermission,
+  menuPermissionsFor
 } = require('./auth');
 const { requiredString } = require('./utils');
 
@@ -25,7 +27,52 @@ const app = express();
 app.disable('x-powered-by');
 app.use(helmet());
 app.use(cors());
+
+app.use((req, res, next) => {
+  if (['/login', '/health', '/user-info'].includes(req.path)) {
+    req.modernApi = true;
+  }
+  next();
+});
+
 app.use(express.json({ limit: '1mb' }));
+
+app.use('/login', rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { success: false, code: 429, message: '登录尝试过于频繁，请稍后再试', data: null }
+}));
+
+app.use('/health', rateLimit({
+  windowMs: 60 * 1000,
+  limit: 600,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { success: false, code: 429, message: '请求过于频繁，请稍后再试', data: null }
+}));
+
+app.get('/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1 AS ok');
+    return sendSuccess(res, true);
+  } catch (error) {
+    console.error('[health]', error);
+    throw err.unavailable('数据库尚未就绪');
+  }
+});
+
+app.post('/login', login);
+
+app.get('/user-info', authenticate, (req, res) => {
+  return sendSuccess(res, {
+    userName: req.auth.userName,
+    userRole: req.auth.userRole,
+    expiresAt: req.auth.expiresAt,
+    menuPermissions: menuPermissionsFor(req.auth.permissions)
+  });
+});
 
 app.use('/api/v1', rateLimit({
   windowMs: 60 * 1000,
@@ -62,8 +109,8 @@ app.get('/api/v1/me', (req, res) => {
     data: {
       userName: req.auth.userName,
       userRole: req.auth.userRole,
-      avatarUrl: req.auth.avatarUrl,
-      permissions: req.auth.permissions
+      permissions: req.auth.permissions,
+      menuPermissions: menuPermissionsFor(req.auth.permissions)
     }
   });
 });
@@ -106,6 +153,10 @@ app.use('/api/v1/overdue-alerts', overdueRouter);
 
 app.use('/api/v1', (req, res) => {
   res.status(404).json({ error: { code: 'NOT_FOUND', message: '接口不存在' } });
+});
+
+app.use((req, res) => {
+  sendError(req, res, 404, 'NOT_FOUND', '接口不存在');
 });
 
 app.use(errorHandler);

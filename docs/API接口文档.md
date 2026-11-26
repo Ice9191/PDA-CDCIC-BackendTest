@@ -26,6 +26,68 @@ http://127.0.0.1:8080/api/v1
 
 请求与响应编码为 UTF-8 JSON，请求体上限 1 MB。已启用 CORS 与安全响应头。
 
+另提供兼容 `docs/login-api.md` 客户端的根路径接口：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/health` | 连接测试，返回 `{ "success": true, "code": 200, "message": null, "data": true }` |
+| POST | `/login` | 登录，返回 `{ "success": true, "code": 200, "message": "登录成功", "data": { "userName": "...", "userRole": "...", "token": "...", "expiresAt": "...", "menuPermissions": [...] } }`。`expiresAt` 为 Token 到期时间，有效期 10 分钟 |
+| GET | `/user-info` | 受保护接口，需 `Authorization: Bearer <token>`，返回当前人员信息和菜单权限，可用于冷启动 Token 校验 |
+
+`menuPermissions` 是与客户端 `MenuSectionData` 一致的双层结构，新客户端接口不提供按钮级权限：
+
+```json
+{
+  "menuPermissions": [
+    {
+      "title": "入库管理",
+      "allowed": true,
+      "items": [
+        {
+          "route": "PutawayList",
+          "title": "工器具上架",
+          "menuPermission": "putaway.read",
+          "allowed": true
+        }
+      ]
+    }
+  ]
+}
+```
+
+分组字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `title` | String | 分组标题，如“入库管理” |
+| `allowed` | Boolean | 分组下是否至少有一个菜单项可见 |
+| `items` | Array | 该分组下的菜单项列表 |
+
+菜单项字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `route` | String | 客户端菜单路由名 |
+| `title` | String | 菜单项标题 |
+| `menuPermission` | String | 后端菜单权限码 |
+| `allowed` | Boolean | 当前用户是否可显示该菜单项 |
+
+分组与菜单项映射：
+
+| 分组 | route | 菜单项 | menuPermission |
+| --- | --- | --- | --- |
+| 入库管理 | `PutawayList` | 工器具上架 | `putaway.read` |
+| 工单作业 | `PickingList` | 工单拣选 | `picking.read` |
+| 工单作业 | `ReturnList` | 工单归还上架 | `returns.read` |
+| 临时借还 | `TempBorrow` | 临时借出 | `tempBorrow.read` |
+| 临时借还 | `TempReturn` | 临时归还 | `tempReturn.read` |
+| 其他作业 | `OtherPickingList` | 其他拣选 | `otherPicking.read` |
+| 其他作业 | `OtherPutawayList` | 其他上架 | `otherPutaway.read` |
+| 库存管理 | `StockDetailList` | 库存明细 | `inventory.read` |
+| 告警记录 | `OverdueAlertList` | 超期告警 | `overdueAlerts.read` |
+
+根路径接口错误响应统一为 `{ "success": false, "code": <HTTP状态码>, "message": "...", "data": null }`；原有 `/api/v1` 接口响应格式保持不变。
+
 ### 1.2 演示账号
 
 演示数据由 `db/seed-demo.sql` 创建：
@@ -35,6 +97,10 @@ http://127.0.0.1:8080/api/v1
 | 登录账号 | `pda_demo` |
 | 人员工号 | `DEMO0001` |
 | 密码 | 初始化时 `.env` 中的 `SEED_PASSWORD` |
+| 额外登录账号 | `admin` / `123456` |
+| admin 人员姓名 | 系统管理员 |
+| 菜单权限演示账号 | `zhangsan` / `123456` |
+| zhangsan 人员姓名 | 张三 |
 | 默认仓库 | `DEMO_WH` / 数据库演示工具库 |
 | 有效货位 | `DEMO_A01`、`DEMO_A02`、`DEMO_A03` |
 
@@ -106,7 +172,7 @@ Token 规则：
 | --- | --- |
 | 生成 | 登录时由服务端生成随机凭证 |
 | 存储 | 数据库只保存 SHA-256 摘要 |
-| 有效期 | 8 小时，按登录响应 `expiresAt` 返回 |
+| 有效期 | 10 分钟，按登录响应 `expiresAt` 返回 |
 | 注销 | `POST /auth/logout` 撤销当前 Token |
 | 失效条件 | 过期、已撤销、用户/角色/组织被停用 |
 | 刷新 | 不提供刷新接口，过期后重新登录 |
@@ -295,7 +361,7 @@ POST /api/v1/auth/login
 | `warehouseCode` | S | 默认仓库编码 |
 | `warehouseName` | S | 默认仓库名称 |
 | `permissions` | S[] | 当前权限码数组 |
-| `avatarUrl` | S | 头像 URL，无头像为 `""` |
+| `menuPermissions` | MenuSectionPermission[] | 首页双层菜单权限，分组含 `title`、`allowed`、`items`，菜单项含 `route`、`title`、`menuPermission`、`allowed` |
 
 #### 4.1.3 注销
 
@@ -328,13 +394,12 @@ GET /api/v1/me
   "data": {
     "userName": "数据库演示材料员",
     "userRole": "材料员",
-    "avatarUrl": "",
     "permissions": ["putaway.read", "putaway.write"]
   }
 }
 ```
 
-不返回密码、Token、菜单布局或前端路由信息。
+不返回密码、Token 或菜单图标信息；新客户端的根路径 `/user-info` 会返回 `menuPermissions` 用于菜单过滤。
 
 #### 4.1.5 货位校验
 

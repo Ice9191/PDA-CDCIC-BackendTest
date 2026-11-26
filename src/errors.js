@@ -1,3 +1,5 @@
+const { sendError } = require('./response');
+
 class AppError extends Error {
   constructor(status, code, message) {
     super(message);
@@ -25,19 +27,19 @@ function errorHandler(error, req, res, next) {
   }
 
   if (error instanceof AppError) {
-    return res.status(error.status).json({ error: { code: error.code, message: error.message } });
+    return sendError(req, res, error.status, error.code, error.message);
   }
 
   if (error && (error.type === 'entity.parse.failed' || error instanceof SyntaxError)) {
-    return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'JSON 格式不合法' } });
+    return sendError(req, res, 400, 'VALIDATION_ERROR', 'JSON 格式不合法');
   }
 
   if (error && error.code === 'ER_DUP_ENTRY') {
-    return res.status(409).json({ error: { code: 'STATE_CONFLICT', message: '记录已存在或状态已变化' } });
+    return sendError(req, res, 409, 'STATE_CONFLICT', '记录已存在或状态已变化');
   }
 
   console.error('[unhandled]', error);
-  return res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: '服务端处理失败' } });
+  return sendError(req, res, 500, 'INTERNAL_ERROR', '服务端处理失败');
 }
 
 module.exports = { AppError, err, errorHandler };

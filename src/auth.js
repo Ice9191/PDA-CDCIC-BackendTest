@@ -2,9 +2,69 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { pool } = require('./db');
 const { err } = require('./errors');
+const { sendSuccess } = require('./response');
 const { makeId, sha256Buffer, str, iso } = require('./utils');
 
-const SESSION_HOURS = 8;
+const SESSION_TTL_MS = 10 * 60 * 1000;
+
+const MENU_SECTIONS = [
+  {
+    title: '入库管理',
+    items: [
+      { route: 'PutawayList', title: '工器具上架', menuPermission: 'putaway.read' }
+    ]
+  },
+  {
+    title: '工单作业',
+    items: [
+      { route: 'PickingList', title: '工单拣选', menuPermission: 'picking.read' },
+      { route: 'ReturnList', title: '工单归还上架', menuPermission: 'returns.read' }
+    ]
+  },
+  {
+    title: '临时借还',
+    items: [
+      { route: 'TempBorrow', title: '临时借出', menuPermission: 'tempBorrow.read' },
+      { route: 'TempReturn', title: '临时归还', menuPermission: 'tempReturn.read' }
+    ]
+  },
+  {
+    title: '其他作业',
+    items: [
+      { route: 'OtherPickingList', title: '其他拣选', menuPermission: 'otherPicking.read' },
+      { route: 'OtherPutawayList', title: '其他上架', menuPermission: 'otherPutaway.read' }
+    ]
+  },
+  {
+    title: '库存管理',
+    items: [
+      { route: 'StockDetailList', title: '库存明细', menuPermission: 'inventory.read' }
+    ]
+  },
+  {
+    title: '告警记录',
+    items: [
+      { route: 'OverdueAlertList', title: '超期告警', menuPermission: 'overdueAlerts.read' }
+    ]
+  }
+];
+
+function menuPermissionsFor(permissions = []) {
+  const granted = new Set(permissions);
+  return MENU_SECTIONS.map((section) => {
+    const items = section.items.map((item) => ({
+      route: item.route,
+      title: item.title,
+      menuPermission: item.menuPermission,
+      allowed: granted.has(item.menuPermission)
+    }));
+    return {
+      title: section.title,
+      allowed: items.some((item) => item.allowed),
+      items
+    };
+  });
+}
 
 function tokenDigest(token) {
   return crypto.createHash('sha256').update(token).digest();
@@ -40,7 +100,7 @@ async function login(req, res) {
 
   const [users] = await pool.query(
     `SELECT u.id, u.username, u.name, u.password_hash, u.role_code, u.organization_code,
-            u.avatar_url, u.enabled AS user_enabled,
+            u.enabled AS user_enabled,
             r.name AS role_name, r.enabled AS role_enabled, r.data_scope,
             o.enabled AS org_enabled
        FROM users u
@@ -62,7 +122,7 @@ async function login(req, res) {
   const warehouse = await defaultWarehouse();
   const permissions = await permissionsOf(pool, user.role_code);
   const token = crypto.randomBytes(32).toString('base64url');
-  const expiresAt = new Date(Date.now() + SESSION_HOURS * 60 * 60 * 1000);
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
   await pool.query(
     `INSERT INTO auth_sessions (id, user_id, token_hash, created_at, expires_at, revoked_at)
@@ -70,7 +130,17 @@ async function login(req, res) {
     [makeId('SESSION'), user.id, tokenDigest(token), expiresAt]
   );
 
-  res.json({
+  if (req.modernApi) {
+    return sendSuccess(res, {
+      userName: user.name,
+      userRole: user.role_name,
+      token,
+      expiresAt: expiresAt.toISOString(),
+      menuPermissions: menuPermissionsFor(permissions)
+    }, '登录成功');
+  }
+
+  return res.json({
     data: {
       userId: user.id,
       userName: user.name,
@@ -80,7 +150,7 @@ async function login(req, res) {
       warehouseCode: warehouse.code,
       warehouseName: warehouse.name,
       permissions,
-      avatarUrl: str(user.avatar_url)
+      menuPermissions: menuPermissionsFor(permissions)
     }
   });
 }
@@ -97,7 +167,7 @@ async function loadIdentity(token) {
   const tokenHash = tokenDigest(token);
   const [rows] = await pool.query(
     `SELECT s.id AS session_id, s.user_id, s.expires_at,
-            u.name AS user_name, u.role_code, u.organization_code, u.avatar_url,
+            u.name AS user_name, u.role_code, u.organization_code,
             r.name AS role_name, r.data_scope
        FROM auth_sessions s
        JOIN users u ON u.id = s.user_id
@@ -123,7 +193,6 @@ async function loadIdentity(token) {
     roleCode: row.role_code,
     organizationCode: row.organization_code,
     dataScope: row.data_scope,
-    avatarUrl: str(row.avatar_url),
     expiresAt: iso(row.expires_at),
     warehouseCode: warehouse.code,
     warehouseName: warehouse.name,
@@ -196,6 +265,7 @@ module.exports = {
   authenticate,
   requirePermission,
   requireAnyPermission,
+  menuPermissionsFor,
   orgFilter,
   defaultWarehouse,
   sha256Buffer
