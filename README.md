@@ -14,10 +14,10 @@ npm start
 
 健康检查：
 
-- 新客户端：`GET http://localhost:8080/health`，返回 `{ "success": true, "code": 200, "message": null, "data": true }`
+- 新客户端：`GET http://localhost:8080/health`，返回 `{ "success": true, "code": 0, "message": null, "data": true }`
 - 旧接口：`GET http://localhost:8080/api/v1/health`
 
-新客户端登录：`POST http://localhost:8080/login`，请求 `{ "username": "...", "password": "..." }`，返回 `{ "success": true, "code": 200, "message": "登录成功", "data": { "userName": "...", "userRole": "...", "token": "...", "expiresAt": "...", "menuPermissions": [...] } }`。Token 有效期为 10 分钟，`expiresAt` 为 ISO 8601 UTC 到期时间。旧 `/api/v1` 接口保持不变。
+新客户端登录：`POST http://localhost:8080/login`，请求 `{ "username": "...", "password": "..." }`，返回 `{ "success": true, "code": 0, "message": "登录成功", "data": { "userName": "...", "userRole": "...", "token": "...", "expiresAt": "...", "menuPermissions": [...] } }`。Token 有效期为 30 分钟，`expiresAt` 为 ISO 8601 UTC 到期时间。旧 `/api/v1` 接口保持不变。
 
 新客户端启动校验：`GET http://localhost:8080/user-info`，需要 `Authorization: Bearer <token>`，返回当前人员信息和菜单权限。新客户端接口不提供按钮级权限，菜单权限字段名为 `menuPermission`。
 

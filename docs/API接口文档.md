@@ -30,8 +30,8 @@ http://127.0.0.1:8080/api/v1
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/health` | 连接测试，返回 `{ "success": true, "code": 200, "message": null, "data": true }` |
-| POST | `/login` | 登录，返回 `{ "success": true, "code": 200, "message": "登录成功", "data": { "userName": "...", "userRole": "...", "token": "...", "expiresAt": "...", "menuPermissions": [...] } }`。`expiresAt` 为 Token 到期时间，有效期 10 分钟 |
+| GET | `/health` | 连接测试，返回 `{ "success": true, "code": 0, "message": null, "data": true }` |
+| POST | `/login` | 登录，返回 `{ "success": true, "code": 0, "message": "登录成功", "data": { "userName": "...", "userRole": "...", "token": "...", "expiresAt": "...", "menuPermissions": [...] } }`。`expiresAt` 为 Token 到期时间，有效期 30 分钟 |
 | GET | `/user-info` | 受保护接口，需 `Authorization: Bearer <token>`，返回当前人员信息和菜单权限，可用于冷启动 Token 校验 |
 
 `menuPermissions` 是与客户端 `MenuSectionData` 一致的双层结构，新客户端接口不提供按钮级权限：
@@ -45,7 +45,7 @@ http://127.0.0.1:8080/api/v1
       "items": [
         {
           "route": "PutawayList",
-          "title": "工器具上架",
+          "title": "上架单",
           "menuPermission": "putaway.read",
           "allowed": true
         }
@@ -76,15 +76,15 @@ http://127.0.0.1:8080/api/v1
 
 | 分组 | route | 菜单项 | menuPermission |
 | --- | --- | --- | --- |
-| 入库管理 | `PutawayList` | 工器具上架 | `putaway.read` |
-| 工单作业 | `PickingList` | 工单拣选 | `picking.read` |
-| 工单作业 | `ReturnList` | 工单归还上架 | `returns.read` |
-| 临时借还 | `TempBorrow` | 临时借出 | `tempBorrow.read` |
+| 入库管理 | `PutawayList` | 上架单 | `putaway.read` |
+| 工单借还 | `PickingList` | 拣选单 | `picking.read` |
+| 工单借还 | `ReturnList` | 归还上架 | `returns.read` |
+| 临时借还 | `TempBorrow` | 临时借用 | `tempBorrow.read` |
 | 临时借还 | `TempReturn` | 临时归还 | `tempReturn.read` |
+| 告警记录 | `OverdueAlertList` | 超期告警 | `overdueAlerts.read` |
+| 库存管理 | `StockDetailList` | 库存明细 | `inventory.read` |
 | 其他作业 | `OtherPickingList` | 其他拣选 | `otherPicking.read` |
 | 其他作业 | `OtherPutawayList` | 其他上架 | `otherPutaway.read` |
-| 库存管理 | `StockDetailList` | 库存明细 | `inventory.read` |
-| 告警记录 | `OverdueAlertList` | 超期告警 | `overdueAlerts.read` |
 
 根路径接口错误响应统一为 `{ "success": false, "code": <HTTP状态码>, "message": "...", "data": null }`；原有 `/api/v1` 接口响应格式保持不变。
 
@@ -172,7 +172,7 @@ Token 规则：
 | --- | --- |
 | 生成 | 登录时由服务端生成随机凭证 |
 | 存储 | 数据库只保存 SHA-256 摘要 |
-| 有效期 | 10 分钟，按登录响应 `expiresAt` 返回 |
+| 有效期 | 30 分钟，按登录响应 `expiresAt` 返回 |
 | 注销 | `POST /auth/logout` 撤销当前 Token |
 | 失效条件 | 过期、已撤销、用户/角色/组织被停用 |
 | 刷新 | 不提供刷新接口，过期后重新登录 |

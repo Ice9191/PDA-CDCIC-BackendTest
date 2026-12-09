@@ -1,7 +1,7 @@
 function sendSuccess(res, data, message = null) {
   return res.json({
     success: true,
-    code: 200,
+    code: 0,
     message,
     data
   });

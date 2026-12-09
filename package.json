@@ -10,6 +10,8 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "db:init": "node scripts/init-db.js",
+    "db:mock:if002": "node scripts/seed-if002.js",
+    "db:mock:if005": "node scripts/seed-if005.js",
     "hash": "node scripts/hash-password.js"
   },
   "dependencies": {

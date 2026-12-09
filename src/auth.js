@@ -5,34 +5,33 @@ const { err } = require('./errors');
 const { sendSuccess } = require('./response');
 const { makeId, sha256Buffer, str, iso } = require('./utils');
 
-const SESSION_TTL_MS = 10 * 60 * 1000;
+const SESSION_TTL_MS = 30 * 60 * 1000;
 
 const MENU_SECTIONS = [
   {
     title: '入库管理',
     items: [
-      { route: 'PutawayList', title: '工器具上架', menuPermission: 'putaway.read' }
+      { route: 'PutawayList', title: '上架单', menuPermission: 'putaway.read' }
     ]
   },
   {
-    title: '工单作业',
+    title: '工单借还',
     items: [
-      { route: 'PickingList', title: '工单拣选', menuPermission: 'picking.read' },
-      { route: 'ReturnList', title: '工单归还上架', menuPermission: 'returns.read' }
+      { route: 'PickingList', title: '拣选单', menuPermission: 'picking.read' },
+      { route: 'ReturnList', title: '归还上架', menuPermission: 'returns.read' }
     ]
   },
   {
     title: '临时借还',
     items: [
-      { route: 'TempBorrow', title: '临时借出', menuPermission: 'tempBorrow.read' },
+      { route: 'TempBorrow', title: '临时借用', menuPermission: 'tempBorrow.read' },
       { route: 'TempReturn', title: '临时归还', menuPermission: 'tempReturn.read' }
     ]
   },
   {
-    title: '其他作业',
+    title: '告警记录',
     items: [
-      { route: 'OtherPickingList', title: '其他拣选', menuPermission: 'otherPicking.read' },
-      { route: 'OtherPutawayList', title: '其他上架', menuPermission: 'otherPutaway.read' }
+      { route: 'OverdueAlertList', title: '超期告警', menuPermission: 'overdueAlerts.read' }
     ]
   },
   {
@@ -42,9 +41,10 @@ const MENU_SECTIONS = [
     ]
   },
   {
-    title: '告警记录',
+    title: '其他作业',
     items: [
-      { route: 'OverdueAlertList', title: '超期告警', menuPermission: 'overdueAlerts.read' }
+      { route: 'OtherPickingList', title: '其他拣选', menuPermission: 'otherPicking.read' },
+      { route: 'OtherPutawayList', title: '其他上架', menuPermission: 'otherPutaway.read' }
     ]
   }
 ];

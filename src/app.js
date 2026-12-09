@@ -22,6 +22,7 @@ const returnRoutes = require('./routes/returns');
 const tempRoutes = require('./routes/temp');
 const otherRoutes = require('./routes/other');
 const { router: inventoryRoutes, overdueRouter } = require('./routes/inventory');
+const openRoutes = require('./routes/open');
 
 const app = express();
 app.disable('x-powered-by');
@@ -29,7 +30,9 @@ app.use(helmet());
 app.use(cors());
 
 app.use((req, res, next) => {
-  if (['/login', '/health', '/user-info'].includes(req.path)) {
+  if (['/login', '/health', '/user-info'].includes(req.path) ||
+      req.path.startsWith('/open/') ||
+      req.path === '/v1/wms/smtl/open/alarm/sync') {
     req.modernApi = true;
   }
   next();
@@ -73,6 +76,9 @@ app.get('/user-info', authenticate, (req, res) => {
     menuPermissions: menuPermissionsFor(req.auth.permissions)
   });
 });
+
+app.use('/open', openRoutes);
+app.use('/v1/wms/smtl/open/alarm/sync', openRoutes.alarmInboundRouter);
 
 app.use('/api/v1', rateLimit({
   windowMs: 60 * 1000,
