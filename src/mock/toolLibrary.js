@@ -261,24 +261,300 @@ const PUTAWAY_ORDERS = Array.from({ length: 30 }, (_, index) => {
   };
 });
 
+const PUTAWAY_LINES_BY_ORDER = new Map();
+
+function putawayNow() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(new Date()).reduce((acc, part) => {
+    acc[part.type] = part.value;
+    return acc;
+  }, {});
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+}
+
+function canonicalLineNo(lineNo) {
+  return /^\d+$/.test(String(lineNo)) ? String(Number(lineNo)) : String(lineNo);
+}
+
 function putawayLines(orderNo) {
   const order = PUTAWAY_ORDERS.find((item) => item.orderNo === orderNo);
   if (!order) return [];
-  return Array.from({ length: order.totalCount }, (_, index) => {
-    const tool = TOOLS[index % TOOLS.length];
-    return {
-      orderNo,
-      inboundLineNo: String(index + 1),
-      lineNo: String(index + 1),
-      status: index < order.completedCount ? '在库' : '待上架',
-      batchNo: 'PC20261209001',
-      rfid: tool.rfidCode,
-      itemCode: tool.materialCode,
-      description: tool.materialDesc,
-      unit: tool.unit,
-      warehouse: WAREHOUSE_NAME
-    };
+  if (!PUTAWAY_LINES_BY_ORDER.has(orderNo)) {
+    PUTAWAY_LINES_BY_ORDER.set(orderNo, Array.from({ length: order.totalCount }, (_, index) => {
+      const tool = TOOLS[index % TOOLS.length];
+      const completed = index < order.completedCount;
+      return {
+        orderNo,
+        inboundLineNo: String(index + 1),
+        lineNo: String(index + 1),
+        status: completed ? '在库' : '待上架',
+        batchNo: 'PC20261209001',
+        rfid: tool.rfidCode,
+        itemCode: tool.materialCode,
+        description: tool.materialDesc,
+        unit: tool.unit,
+        warehouse: WAREHOUSE_NAME,
+        actualLocation: completed ? tool.locator : null,
+        putawayBy: completed ? order.operator : null,
+        putawayTime: completed ? order.putawayTime : null
+      };
+    }));
+  }
+  return copy(PUTAWAY_LINES_BY_ORDER.get(orderNo)).map(
+    ({ actualLocation, putawayBy, putawayTime, ...line }) => line
+  );
+}
+
+// 上架确认内存态：与 DB 接口保持一致的逐行结果、同货位幂等和单据状态汇总。
+function putawayConfirm(orderNo, location, items, operatorName) {
+  const order = PUTAWAY_ORDERS.find((item) => item.orderNo === orderNo);
+  if (!order || order.status === '异常') return null;
+  putawayLines(orderNo);
+  const lines = PUTAWAY_LINES_BY_ORDER.get(orderNo);
+  const now = putawayNow();
+  let changed = false;
+
+  const results = items.map((item) => {
+    const line = lines.find((entry) => canonicalLineNo(entry.lineNo) === item.key);
+    if (!line) {
+      return { lineNo: item.lineNo, success: false, message: '上架行号不存在，请刷新明细' };
+    }
+    if (line.rfid !== item.rfid) {
+      return { lineNo: item.lineNo, success: false, message: '标签与上架明细不匹配，请核对工具' };
+    }
+    if (line.status === '在库') {
+      if (line.actualLocation === location) return { lineNo: item.lineNo, success: true };
+      return { lineNo: item.lineNo, success: false, message: '本件已上架至其他货位，请刷新明细' };
+    }
+
+    line.status = '在库';
+    line.actualLocation = location;
+    line.putawayBy = operatorName;
+    line.putawayTime = now;
+    const tool = TOOLS.find((entry) => entry.rfidCode === line.rfid);
+    if (tool) {
+      tool.stockStatus = '在库';
+      tool.locator = location;
+      tool.lastUpdateTime = now;
+    }
+    changed = true;
+    return { lineNo: item.lineNo, success: true };
   });
+
+  if (changed) {
+    const completedCount = lines.filter((line) => line.status === '在库').length;
+    order.completedCount = completedCount;
+    order.status = completedCount === lines.length
+      ? '已上架'
+      : completedCount === 0 ? '待上架' : '部分上架';
+    order.operator = operatorName || order.operator;
+    order.putawayTime = now;
+  }
+  return { order: { ...order }, results };
+}
+
+function updateQuality(rfidCode, qualityStatus) {
+  const tool = TOOLS.find((entry) => entry.rfidCode === rfidCode);
+  if (!tool) return null;
+  tool.qualityStatus = qualityStatus;
+  tool.lastUpdateTime = putawayNow();
+  return { ...tool };
+}
+
+// 拣选 mock：字段、状态码与时间格式对齐前端 feature/picking 的 Model.kt。
+// 借用单号 + 拣选单号共同定位单据；明细初始为未拣选，确认后按明细状态汇总单据状态。
+const PICKING_RFID_BINDINGS = {
+  '475730303430303034000000': 'GW0040004',
+  '475730303430303035000000': 'GW0040005',
+  '475730303430303033000000': 'GW0040003',
+  '475730303430303032000000': 'GW0040002'
+};
+
+// 反向关系：拣选明细直接返回 EPC 与 RFID 对应关系，PDA 可在本地匹配，避免高频扫描请求。
+const PICKING_EPC_BY_RFID = Object.fromEntries(
+  Object.entries(PICKING_RFID_BINDINGS).map(([epc, rfid]) => [rfid, epc])
+);
+
+function pickingDetail(orderNo, lineNo, rfid, itemCode, description, unit, batchNo, warehouse, location, time) {
+  return {
+    orderNo,
+    lineNo,
+    rfid,
+    itemCode,
+    description,
+    unit,
+    batchNo,
+    warehouse,
+    location,
+    createdBy: '材料员',
+    createdAt: time,
+    updatedBy: '材料员',
+    updatedAt: time,
+    status: 'UNPICKED'
+  };
+}
+
+function pickingOrder(borrowOrderNo, orderNo, workshop, workGroup, borrower, plannedDate, time, details) {
+  return {
+    borrowOrderNo,
+    orderNo,
+    workshop,
+    workGroup,
+    borrower,
+    plannedDate,
+    createdBy: '材料员',
+    createdAt: time,
+    updatedBy: '材料员',
+    updatedAt: time,
+    status: 'UNPICKED',
+    details
+  };
+}
+
+const PICKING_ORDERS = [
+  pickingOrder('JJ20261111001', 'JC20261028001', '架大修一车间', '电气一班', '张三', '2026-11-11 09:30', '2026-11-11 08:00', [
+    pickingDetail('JC20261028001', 1, 'E280 0001', 'GJ-001', '绝缘扳手', '件', 'PC001', '中心工具库', 'A1-1', '2026-11-11 08:00'),
+    pickingDetail('JC20261028001', 2, 'GW0040002', 'GJ-002', '数字万用表', '件', 'PC001', '中心工具库', 'A1-2', '2026-11-11 08:00'),
+    pickingDetail('JC20261028001', 3, 'GW0040003', 'GJ-003', '游标卡尺', '件', 'PC002', '中心工具库', 'A1-3', '2026-11-11 08:00')
+  ]),
+  pickingOrder('JJ20261111002', 'JC20261028002', '架大修二车间', '机械二班', '李四', '2026-11-11 10:00', '2026-11-11 08:10', [
+    pickingDetail('JC20261028002', 1, 'GW0040004', 'GJ-004', '液压钳', '件', 'PC003', '中心工具库', 'B1-1', '2026-11-11 08:10'),
+    pickingDetail('JC20261028002', 2, 'GW0040005', 'GJ-005', '剥线钳', '件', 'PC003', '中心工具库', 'B1-2', '2026-11-11 08:10'),
+    pickingDetail('JC20261028002', 3, 'E280 0006', 'GJ-006', '数字钳形表', '件', 'PC004', '电气工具库', 'C1-1', '2026-11-11 08:10')
+  ]),
+  pickingOrder('JJ20261111003', 'JC20261028003', '架大修一车间', '电气二班', '王五', '2026-11-12 10:30', '2026-11-11 08:20', [
+    pickingDetail('JC20261028003', 1, 'E280 0007', 'GJ-007', '电钻', '件', 'PC005', '中心工具库', 'A2-1', '2026-11-11 08:20')
+  ]),
+  pickingOrder('JJ20261111004', 'JC20261028004', '架大修一车间', '机械一班', '赵六', '2026-11-12 09:00', '2026-11-11 08:30', [
+    pickingDetail('JC20261028004', 1, 'E280 0008', 'GJ-008', '内六角扳手', '件', 'PC006', '中心工具库', 'A3-1', '2026-11-11 08:30'),
+    pickingDetail('JC20261028004', 2, 'E280 0009', 'GJ-009', '棘轮扳手', '件', 'PC006', '中心工具库', 'A3-2', '2026-11-11 08:30')
+  ]),
+  pickingOrder('JJ20261111005', 'JC20261028005', '架大修二车间', '电气二班', '孙七', '2026-11-12 14:30', '2026-11-11 08:40', [
+    pickingDetail('JC20261028005', 1, 'E280 0010', 'GJ-010', '绝缘手套', '副', 'PC007', '电气工具库', 'C2-1', '2026-11-11 08:40')
+  ]),
+  pickingOrder('JJ20261111006', 'JC20261028006', '架大修二车间', '机械三班', '周八', '2026-11-13 08:30', '2026-11-11 08:50', [
+    pickingDetail('JC20261028006', 1, 'E280 0011', 'GJ-011', '扭力扳手', '件', 'PC008', '中心工具库', 'B2-1', '2026-11-11 08:50'),
+    pickingDetail('JC20261028006', 2, 'E280 0012', 'GJ-012', '套筒组套', '套', 'PC008', '中心工具库', 'B2-2', '2026-11-11 08:50'),
+    pickingDetail('JC20261028006', 3, 'E280 0013', 'GJ-013', '十字螺丝刀', '把', 'PC009', '中心工具库', 'B2-3', '2026-11-11 08:50')
+  ]),
+  pickingOrder('JJ20261111007', 'JC20261028007', '架大修一车间', '电气三班', '吴九', '2026-11-13 15:00', '2026-11-11 09:00', [
+    pickingDetail('JC20261028007', 1, 'E280 0014', 'GJ-014', '高压验电器', '支', 'PC010', '电气工具库', 'C3-1', '2026-11-11 09:00'),
+    pickingDetail('JC20261028007', 2, 'E280 0015', 'GJ-015', '绝缘靴', '双', 'PC010', '电气工具库', 'C3-2', '2026-11-11 09:00')
+  ])
+];
+
+// 拣选确认时间按 Asia/Shanghai 输出 yyyy-MM-dd HH:mm，与前端拣选明细字段口径一致。
+function pickingNow() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(new Date()).reduce((acc, part) => {
+    acc[part.type] = part.value;
+    return acc;
+  }, {});
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+}
+
+// 拣选状态为进程内内存态，重启服务后恢复初始未拣选；与前端 MockPickingRepository 行为一致。
+const pickingState = PICKING_ORDERS.map((order) => ({
+  ...order,
+  details: order.details.map((detail) => ({ ...detail }))
+}));
+
+// 输出单据时附带 EPC 对应关系与进度数量；前端模型会自行计算数量，重复字段不影响解析。
+function clonePickingOrder(order) {
+  if (!order) return null;
+  const details = order.details.map((detail) => ({
+    ...detail,
+    epc: PICKING_EPC_BY_RFID[detail.rfid] || ''
+  }));
+  const pickedCount = details.filter((detail) => detail.status === 'PICKED').length;
+  return {
+    ...order,
+    details,
+    totalCount: details.length,
+    pickedCount,
+    pendingCount: details.length - pickedCount
+  };
+}
+
+function pickingOrders() {
+  return pickingState.map(clonePickingOrder);
+}
+
+function pickingOrderByNo(orderNo) {
+  return clonePickingOrder(pickingState.find((order) => order.orderNo === orderNo));
+}
+
+function pickingScanOrder() {
+  return clonePickingOrder(pickingState[0]);
+}
+
+function pickingRfidByEpc(epc) {
+  return PICKING_RFID_BINDINGS[epc] || null;
+}
+
+// 由明细状态汇总单据状态；空单据按未拣选处理，与前端 toPickingStatus 一致。
+function pickingStatusFromDetails(details) {
+  if (!details.length) return 'UNPICKED';
+  if (details.every((detail) => detail.status === 'PICKED')) return 'PICKED';
+  if (details.some((detail) => detail.status === 'PICKED')) return 'PARTIALLY_PICKED';
+  return 'UNPICKED';
+}
+
+function pickingConfirm(orderNo, rfids) {
+  const order = pickingState.find((item) => item.orderNo === orderNo);
+  if (!order) return null;
+  if (order.status === 'CLOSED') return { closed: true, order: clonePickingOrder(order) };
+
+  const wanted = new Set(rfids);
+  const now = pickingNow();
+  order.details = order.details.map((detail) => {
+    if (wanted.has(detail.rfid) && detail.status === 'UNPICKED') {
+      return { ...detail, status: 'PICKED', updatedAt: now, updatedBy: '材料员' };
+    }
+    return detail;
+  });
+  order.status = pickingStatusFromDetails(order.details);
+  order.updatedAt = now;
+  order.updatedBy = '材料员';
+  return { closed: false, order: clonePickingOrder(order) };
+}
+
+// 关闭单据：仅未拣选/部分拣选可关闭，保留已拣记录；已关闭幂等返回，已拣选完成禁止关闭。
+function pickingClose(orderNo) {
+  const order = pickingState.find((item) => item.orderNo === orderNo);
+  if (!order) return null;
+  if (order.status === 'CLOSED') return { alreadyClosed: true, order: clonePickingOrder(order) };
+  if (order.status === 'PICKED') return { fullyPicked: true, order: clonePickingOrder(order) };
+  const now = pickingNow();
+  order.status = 'CLOSED';
+  order.closedAt = now;
+  order.updatedAt = now;
+  order.updatedBy = '材料员';
+  return { alreadyClosed: false, fullyPicked: false, order: clonePickingOrder(order) };
+}
+
+// 工班候选：从全部单据去重并按名称排序，避免前端分页后工班选项不完整。
+function pickingWorkGroups(keyword) {
+  const needle = keyword ? keyword.trim().toLowerCase() : '';
+  return [...new Set(pickingState.map((order) => order.workGroup).filter(Boolean))]
+    .sort()
+    .map((name) => ({ code: name, name }))
+    .filter((item) => !needle || item.name.toLowerCase().includes(needle));
 }
 
 const copy = (rows) => rows.map((row) => ({ ...row }));
@@ -288,6 +564,7 @@ module.exports = {
   GATE_POINT,
   RFIDS: TOOLS.map((tool) => tool.rfidCode),
   stockDetails: () => copy(TOOLS),
+  updateQuality,
   borrowFlows: () => copy(BORROW_ROWS),
   gateFlows: () => copy(GATE_ROWS),
   alarms: () => copy(ALARM_ROWS),
@@ -298,5 +575,13 @@ module.exports = {
   materials: () => copy(MATERIAL_ROWS),
   transferLines: () => copy(TRANSFER_LINES),
   putawayOrders: () => copy(PUTAWAY_ORDERS),
-  putawayLines
+  putawayLines,
+  putawayConfirm,
+  pickingOrders,
+  pickingOrderByNo,
+  pickingScanOrder,
+  pickingRfidByEpc,
+  pickingConfirm,
+  pickingClose,
+  pickingWorkGroups
 };

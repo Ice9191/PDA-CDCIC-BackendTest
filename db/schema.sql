@@ -404,8 +404,7 @@ CREATE TABLE other_tasks (
     created_at DATETIME(3) NOT NULL,
     UNIQUE KEY uk_other_source (task_kind, source_type, source_no),
     FOREIGN KEY (warehouse_code) REFERENCES warehouses(code),
-    KEY ix_other_list (warehouse_code, task_kind, source_type, source_date),
-    CHECK (task_kind='PICKING' OR source_type IN ('INSPECTION','REPAIR'))
+    KEY ix_other_list (warehouse_code, task_kind, source_type, source_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_as_cs;
 
 CREATE TABLE other_task_lines (

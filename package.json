@@ -12,6 +12,7 @@
     "db:init": "node scripts/init-db.js",
     "db:mock:if002": "node scripts/seed-if002.js",
     "db:mock:if005": "node scripts/seed-if005.js",
+    "db:mock:open-ops": "node scripts/seed-open-ops.js",
     "hash": "node scripts/hash-password.js"
   },
   "dependencies": {
